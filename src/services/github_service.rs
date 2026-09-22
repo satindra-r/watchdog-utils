@@ -149,9 +149,11 @@ async fn process_diff(
             DiffAction::AddedGroup => {
                 if cloud_provider == hostname {
                     info!(target:get_log_target(), "Adding user '{}' to group '{}'...", username, project);
-                    add_user_to_group(&username, &project).unwrap_or_else(|e| {
-                        error!(target:get_log_target(), "Failed to add user: {}", e);
-                    });
+                    add_user_to_group(&username, &project, config.create_user_dir).unwrap_or_else(
+                        |e| {
+                            error!(target:get_log_target(), "Failed to add user: {}", e);
+                        },
+                    );
                 } else {
                     info!(target:get_log_target(), "Change for server '{}', not this server. Skipping system action.", cloud_provider);
                 }
@@ -166,7 +168,7 @@ async fn process_diff(
                     let projects = get_users_projects(config, &hash1).await?;
                     if projects.is_empty() {
                         info!(target:get_log_target(), "No other projects, deleting user '{}'...", username);
-                        delete_user(&username).unwrap_or_else(|e| {
+                        delete_user(&username, config.create_user_dir).unwrap_or_else(|e| {
                             error!(target:get_log_target(), "Failed to delete user: {}", e);
                         });
                     }
@@ -176,7 +178,7 @@ async fn process_diff(
             }
             DiffAction::DeletedUser => {
                 info!(target:get_log_target(), "Deleting user '{}'...", username);
-                delete_user(&username).unwrap_or_else(|e| {
+                delete_user(&username, config.create_user_dir).unwrap_or_else(|e| {
                     error!(target:get_log_target(), "Failed to delete user: {}", e);
                 });
             }
@@ -455,9 +457,14 @@ pub async fn update_all_users_from_cache(
                                 info!(target:get_log_target(), "Sync: Adding user '{}' to group '{}'", trimmed_username, group_name);
 
                                 // 4. Execute Provisioning
-                                add_user_to_group(trimmed_username, group_name).unwrap_or_else(
-                                    |e| error!(target:get_log_target(), "Failed to add user during sync: {}", e),
-                                );
+                                add_user_to_group(
+                                    trimmed_username,
+                                    group_name,
+                                    config.create_user_dir,
+                                )
+                                .unwrap_or_else(|e| {
+                                    error!(target:get_log_target(), "Failed to add user during sync: {}", e)
+                                });
                             }
                         }
                     }

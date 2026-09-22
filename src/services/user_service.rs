@@ -23,7 +23,7 @@ pub fn group_exists(group: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub fn create_user(user: &str) -> io::Result<()> {
+pub fn create_user(user: &str, create_user_dir: bool) -> io::Result<()> {
     let output = Command::new("sudo")
         .arg("useradd")
         .arg("-M")
@@ -39,6 +39,17 @@ pub fn create_user(user: &str) -> io::Result<()> {
             String::from_utf8_lossy(&output.stderr)
         );
         return Err(io::Error::other("Failed to create user"));
+    }
+
+    info!(target:get_log_target(), "User {} added successfully.", user);
+
+    if !create_user_dir {
+        info!(
+            target: get_log_target(),
+            "Skipping home directory setup for '{}'.",
+            user
+        );
+        return Ok(());
     }
 
     match create_user_directory(user) {
@@ -67,10 +78,10 @@ pub fn create_user(user: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub fn add_user_to_group(user: &str, group: &str) -> io::Result<()> {
+pub fn add_user_to_group(user: &str, group: &str, create_user_dir: bool) -> io::Result<()> {
     if !user_exists(user)? {
         info!(target:get_log_target(), "User '{}' does not exist. Creating user...", user);
-        create_user(user)?;
+        create_user(user, create_user_dir)?;
     }
 
     let group_to_add = if group == "sudo" {
@@ -138,7 +149,7 @@ pub fn remove_user_from_group(user: &str, group: &str) -> io::Result<()> {
     }
 }
 
-pub fn delete_user(user: &str) -> io::Result<()> {
+pub fn delete_user(user: &str, create_user_dir: bool) -> io::Result<()> {
     let output = Command::new("sudo").arg("userdel").arg(user).output()?;
 
     if output.status.success() {
@@ -150,6 +161,15 @@ pub fn delete_user(user: &str) -> io::Result<()> {
             String::from_utf8_lossy(&output.stderr)
         );
         return Err(io::Error::other("Failed to delete user"));
+    }
+
+    if !create_user_dir {
+        info!(
+            target: get_log_target(),
+            "Skipping home directory archive for '{}'.",
+            user
+        );
+        return Ok(());
     }
 
     match archive_user_directory(user) {
@@ -262,6 +282,7 @@ mod tests {
         add_user_to_group, create_user, delete_user, group_exists, remove_user_from_group,
         user_exists,
     };
+    use std::path::Path;
     use std::process::Command;
 
     #[test]
@@ -273,8 +294,26 @@ mod tests {
                 !user_exists("testUserCreate").unwrap(),
                 "\"testUserCreate\" already exists, can't proceed with test"
             );
-            create_user("testUserCreate").expect("can't create user");
+            create_user("testUserCreate", true).expect("can't create user");
             assert!(user_exists("testUserCreate").unwrap());
+        });
+    }
+
+    #[test]
+    #[ignore]
+    pub fn create_user_disabled_docker_test() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            assert!(
+                !user_exists("testUserCreateDisabled").unwrap(),
+                "\"testUserCreateDisabled\" already exists, can't proceed with test"
+            );
+            create_user("testUserCreateDisabled", false).expect("can't create user");
+            assert!(user_exists("testUserCreateDisabled").unwrap());
+            assert!(
+                !Path::new("/opt/watchdog/users/testUserCreateDisabled").exists(),
+                "home directory should not be created when create_user_dir is disabled"
+            );
         });
     }
 
@@ -283,14 +322,35 @@ mod tests {
     pub fn delete_user_docker_test() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            create_user("testUserDelete").expect("can't create user");
+            create_user("testUserDelete", true).expect("can't create user");
             assert!(
                 user_exists("testUserDelete").unwrap(),
                 "unable to create \"testUserDelete\", can't proceed with test"
             );
-            delete_user("testUserDelete").expect("can't delete user");
+            delete_user("testUserDelete", true).expect("can't delete user");
 
             assert!(!user_exists("testUserDelete").unwrap());
+        });
+    }
+
+    #[test]
+    #[ignore]
+    pub fn delete_user_disabled_docker_test() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            create_user("testUserDeleteDisabled", true).expect("can't create user");
+            assert!(
+                user_exists("testUserDeleteDisabled").unwrap(),
+                "unable to create \"testUserDeleteDisabled\", can't proceed with test"
+            );
+
+            delete_user("testUserDeleteDisabled", false).expect("can't delete user");
+
+            assert!(!user_exists("testUserDeleteDisabled").unwrap());
+            assert!(
+                Path::new("/opt/watchdog/users/testUserDeleteDisabled").exists(),
+                "home directory should remain when archive is disabled"
+            );
         });
     }
 
@@ -299,7 +359,7 @@ mod tests {
     pub fn add_user_to_group_docker_test() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            create_user("testUserGroupAdd").expect("can't create user");
+            create_user("testUserGroupAdd", true).expect("can't create user");
             assert!(
                 user_exists("testUserGroupAdd").unwrap(),
                 "unable to create \"testUserGroupAdd\" can't proceed with test"
@@ -319,7 +379,7 @@ mod tests {
             .unwrap();
             assert!(!output_before.contains("sudo"));
 
-            add_user_to_group("testUserGroupAdd", "sudo").expect("can't add user to group");
+            add_user_to_group("testUserGroupAdd", "sudo", true).expect("can't add user to group");
             let output_after = String::from_utf8(
                 Command::new("groups")
                     .arg("testUserGroupAdd")
@@ -334,10 +394,53 @@ mod tests {
 
     #[test]
     #[ignore]
+    pub fn add_user_to_group_disabled_docker_test() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            create_user("testUserGroupAddDisabled", false).expect("can't create user");
+            assert!(
+                user_exists("testUserGroupAddDisabled").unwrap(),
+                "unable to create \"testUserGroupAddDisabled\" can't proceed with test"
+            );
+            assert!(
+                group_exists("sudo"),
+                "\"sudo\" group doesn't exit, can't proceed with test"
+            );
+
+            let output_before = String::from_utf8(
+                Command::new("groups")
+                    .arg("testUserGroupAddDisabled")
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .unwrap();
+            assert!(!output_before.contains("sudo"));
+
+            add_user_to_group("testUserGroupAddDisabled", "sudo", false)
+                .expect("can't add user to group");
+            let output_after = String::from_utf8(
+                Command::new("groups")
+                    .arg("testUserGroupAddDisabled")
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .unwrap();
+            assert!(output_after.contains("sudo"));
+            assert!(
+                !Path::new("/opt/watchdog/users/testUserGroupAddDisabled").exists(),
+                "home directory should not be created when create_user_dir is disabled"
+            );
+        });
+    }
+
+    #[test]
+    #[ignore]
     pub fn remove_user_from_group_docker_test() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            create_user("testUserGroupRem").expect("can't create user");
+            create_user("testUserGroupRem", true).expect("can't create user");
             assert!(
                 user_exists("testUserGroupRem").unwrap(),
                 "unable to create \"testUserGroupRem\" can't proceed with test"
@@ -346,7 +449,7 @@ mod tests {
                 group_exists("sudo"),
                 "\"sudo\" group doesn't exit, can't proceed with test"
             );
-            add_user_to_group("testUserGroupRem", "sudo").expect("can't add user to group");
+            add_user_to_group("testUserGroupRem", "sudo", true).expect("can't add user to group");
             let output_before = String::from_utf8(
                 Command::new("groups")
                     .arg("testUserGroupRem")
