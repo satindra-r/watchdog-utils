@@ -15,10 +15,16 @@ pub struct Config {
     pub hostname: String,
     pub keyhouse: KeyhouseConf,
     pub cache_path: PathBuf, // Recieved from main watchdog
+    pub create_user_dir: bool,
 }
 
 impl Config {
-    pub fn new(hostname: String, mut keyhouse: KeyhouseConf, cache_path: PathBuf) -> Self {
+    pub fn new(
+        hostname: String,
+        mut keyhouse: KeyhouseConf,
+        cache_path: PathBuf,
+        create_user_dir: bool,
+    ) -> Self {
         let raw_url = keyhouse.base_url.clone();
         let clean_url = raw_url
             .trim_end_matches('/')
@@ -33,6 +39,7 @@ impl Config {
             hostname,
             keyhouse,
             cache_path,
+            create_user_dir,
         }
     }
 }
@@ -66,5 +73,6 @@ pub fn test_init(cache: &str) -> Config {
         hostname: "centos".to_string(),
         keyhouse: test_keyhouse,
         cache_path: PathBuf::from(cache),
+        create_user_dir: true,
     }
 }
