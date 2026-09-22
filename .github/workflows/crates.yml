@@ -17,6 +17,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run tests
+        env:
+          TOKEN: ${{ secrets.TOKEN_GITHUB }}
         run: cargo test
 
       - name: Publish to crates.io
