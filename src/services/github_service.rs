@@ -120,7 +120,7 @@ async fn process_diff(
 
     let mut modified_hashes: HashMap<String, String> = HashMap::new();
 
-    for (cloud_provider, project, hash1, hash2, status) in extract_diff_parts(diff) {
+    for (cloud_provider, project, hash1, hash2, status) in diff_parts {
         info!(target:get_log_target(),
             "Parsed diff - Cloud Provider: {}, Project: {}, Hash1: {}, Hash2: {}, Status: {:?}",
             cloud_provider, project, hash1, hash2, status
@@ -165,7 +165,11 @@ async fn process_diff(
                         error!(target:get_log_target(), "Failed to remove user: {}", e);
                     });
 
-                    let projects = get_users_projects(config, &hash1).await?;
+                    let lookup_hash = modified_hashes
+                        .get(&hash1)
+                        .cloned()
+                        .unwrap_or_else(|| hash1.to_string());
+                    let projects = get_users_projects(config, &lookup_hash).await?;
                     if projects.is_empty() {
                         info!(target:get_log_target(), "No other projects, deleting user '{}'...", username);
                         delete_user(&username, config.create_user_dir).unwrap_or_else(|e| {
