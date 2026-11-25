@@ -68,11 +68,13 @@ pub fn create_user(user: &str, create_user_dir: bool) -> io::Result<()> {
         }
         Err(e) => {
             error!(target:get_log_target(),
-                "Failed to create/archive user directory'{}': {}",
+                "Failed to create/unarchive user directory'{}': {}",
                 user,
                 e
             );
-            return Err(io::Error::other("Failed to create/archive user directory"));
+            return Err(io::Error::other(
+                "Failed to create/unarchive user directory",
+            ));
         }
     }
     Ok(())
@@ -189,14 +191,23 @@ pub fn delete_user(user: &str, create_user_dir: bool) -> io::Result<()> {
 pub fn create_user_directory(user: &str) -> Result<&'static str> {
     let home_path = format!("/opt/watchdog/users/{}", user);
     if Path::new(&home_path).exists() {
-        let output = Command::new("sudo")
+        let output1 = Command::new("sudo")
             .arg("chown")
             .arg("-R")
             .arg(format!("{}:{}", user, user))
             .arg(&home_path)
             .output()?;
-        if !output.status.success() {
-            return Err(io::Error::other(String::from_utf8_lossy(&output.stderr)));
+        if !output1.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&output1.stderr)));
+        }
+        let output2 = Command::new("sudo")
+            .arg("usermod")
+            .arg("-d")
+            .arg(&home_path)
+            .arg(user)
+            .output()?;
+        if !output2.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&output2.stderr)));
         }
         Ok("unarchived")
     } else {
