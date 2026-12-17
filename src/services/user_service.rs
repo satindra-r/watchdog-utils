@@ -9,8 +9,8 @@ use std::path::Path;
 use std::process::Command;
 
 pub fn user_exists(username: &str) -> io::Result<bool> {
-    let output = Command::new("id").arg(username).output()?;
-    Ok(output.status.success())
+    let user_check_output = Command::new("id").arg(username).output()?;
+    Ok(user_check_output.status.success())
 }
 
 pub fn group_exists(group: &str) -> bool {
@@ -24,7 +24,7 @@ pub fn group_exists(group: &str) -> bool {
 }
 
 pub fn create_user(user: &str, create_user_dir: bool) -> io::Result<()> {
-    let output = Command::new("sudo")
+    let user_create_output = Command::new("sudo")
         .arg("useradd")
         .arg("-M")
         .arg("-s")
@@ -32,11 +32,11 @@ pub fn create_user(user: &str, create_user_dir: bool) -> io::Result<()> {
         .arg(user)
         .output()?;
 
-    if !output.status.success() {
+    if !user_create_output.status.success() {
         error!(target:get_log_target(),
             "Failed to create user '{}': {}",
             user,
-            String::from_utf8_lossy(&output.stderr)
+            String::from_utf8_lossy(&user_create_output.stderr)
         );
         return Err(io::Error::other("Failed to create user"));
     }
@@ -106,14 +106,14 @@ pub fn add_user_to_group(user: &str, group: &str, create_user_dir: bool) -> io::
         ));
     };
 
-    let output = Command::new("sudo")
+    let group_add_output = Command::new("sudo")
         .arg("usermod")
         .arg("-aG")
         .arg(group_to_add)
         .arg(user)
         .output()?;
 
-    if output.status.success() {
+    if group_add_output.status.success() {
         info!(target:get_log_target(), "User '{}' added to group '{}'.", user, group_to_add);
         Ok(())
     } else {
@@ -121,21 +121,21 @@ pub fn add_user_to_group(user: &str, group: &str, create_user_dir: bool) -> io::
             "Failed to add user '{}' to group '{}': {}",
             user,
             group_to_add,
-            String::from_utf8_lossy(&output.stderr)
+            String::from_utf8_lossy(&group_add_output.stderr)
         );
         Err(io::Error::other("Failed to add user to group"))
     }
 }
 
 pub fn remove_user_from_group(user: &str, group: &str) -> io::Result<()> {
-    let output = Command::new("sudo")
+    let group_remove_output = Command::new("sudo")
         .arg("gpasswd")
         .arg("-d")
         .arg(user)
         .arg(group)
         .output()?;
 
-    if output.status.success() {
+    if group_remove_output.status.success() {
         info!(target:get_log_target(), "User '{}' removed from group '{}'.", user, group);
         Ok(())
     } else {
@@ -143,22 +143,22 @@ pub fn remove_user_from_group(user: &str, group: &str) -> io::Result<()> {
             "Failed to remove user '{}' from group '{}': {}",
             user,
             group,
-            String::from_utf8_lossy(&output.stderr)
+            String::from_utf8_lossy(&group_remove_output.stderr)
         );
         Err(io::Error::other("Failed to remove user from group"))
     }
 }
 
 pub fn delete_user(user: &str, create_user_dir: bool) -> io::Result<()> {
-    let output = Command::new("sudo").arg("userdel").arg(user).output()?;
+    let user_delete_output = Command::new("sudo").arg("userdel").arg(user).output()?;
 
-    if output.status.success() {
+    if user_delete_output.status.success() {
         info!(target:get_log_target(), "User '{}' deleted successfully.", user);
     } else {
         error!(target:get_log_target(),
             "Failed to delete user '{}': {}",
             user,
-            String::from_utf8_lossy(&output.stderr)
+            String::from_utf8_lossy(&user_delete_output.stderr)
         );
         return Err(io::Error::other("Failed to delete user"));
     }
@@ -189,56 +189,66 @@ pub fn delete_user(user: &str, create_user_dir: bool) -> io::Result<()> {
 pub fn create_user_directory(user: &str) -> Result<&'static str> {
     let home_path = format!("/opt/watchdog/users/{}", user);
     if Path::new(&home_path).exists() {
-        let output = Command::new("sudo")
+        let restore_home_owner_output = Command::new("sudo")
             .arg("chown")
             .arg("-R")
             .arg(format!("{}:{}", user, user))
             .arg(&home_path)
             .output()?;
-        if !output.status.success() {
-            return Err(io::Error::other(String::from_utf8_lossy(&output.stderr)));
+        if !restore_home_owner_output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(
+                &restore_home_owner_output.stderr,
+            )));
         }
         Ok("unarchived")
     } else {
         fs::create_dir_all(&home_path)?;
-        let output1 = Command::new("sudo")
+        let seed_home_output = Command::new("sudo")
             .arg("cp")
             .arg("-r")
             .arg("/etc/skel/.") // The /. ensures hidden files are copied
             .arg(&home_path)
             .output()?;
-        if !output1.status.success() {
-            return Err(io::Error::other(String::from_utf8_lossy(&output1.stderr)));
+        if !seed_home_output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(
+                &seed_home_output.stderr,
+            )));
         }
 
-        let output2 = Command::new("sudo")
+        let set_home_owner_output = Command::new("sudo")
             .arg("chown")
             .arg("-R")
             .arg(format!("{}:{}", user, user))
             .arg(&home_path)
             .output()?;
-        if !output2.status.success() {
-            return Err(io::Error::other(String::from_utf8_lossy(&output2.stderr)));
+        if !set_home_owner_output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(
+                &set_home_owner_output.stderr,
+            )));
         }
 
-        let output3 = Command::new("sudo")
+        let lock_home_perms_output = Command::new("sudo")
             .arg("chmod")
             .arg("-R")
             .arg("700")
             .arg(&home_path)
             .output()?;
-        if !output3.status.success() {
-            return Err(io::Error::other(String::from_utf8_lossy(&output3.stderr)));
+        if !lock_home_perms_output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(
+                &lock_home_perms_output.stderr,
+            )));
         }
 
-        let output4 = Command::new("sudo")
+        let set_home_dir_output = Command::new("sudo")
             .arg("usermod")
             .arg("-d")
             .arg(&home_path)
             .arg(user)
             .output()?;
-        if !output4.status.success() {
-            return Err(io::Error::other(String::from_utf8_lossy(&output4.stderr)));
+        if !set_home_dir_output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(
+                &set_home_dir_output.stderr,
+            )));
         }
         Ok("created")
     }
@@ -246,14 +256,16 @@ pub fn create_user_directory(user: &str) -> Result<&'static str> {
 
 pub fn archive_user_directory(user: &str) -> Result<()> {
     let home_path = format!("/opt/watchdog/users/{}", user);
-    let output = Command::new("sudo")
+    let release_home_output = Command::new("sudo")
         .arg("chown")
         .arg("-R")
         .arg("root:root")
         .arg(&home_path)
         .output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(String::from_utf8_lossy(&output.stderr)));
+    if !release_home_output.status.success() {
+        return Err(io::Error::other(String::from_utf8_lossy(
+            &release_home_output.stderr,
+        )));
     }
     Ok(())
 }
