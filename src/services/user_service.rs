@@ -68,11 +68,13 @@ pub fn create_user(user: &str, create_user_dir: bool) -> io::Result<()> {
         }
         Err(e) => {
             error!(target:get_log_target(),
-                "Failed to create/archive user directory'{}': {}",
+                "Failed to create/unarchive user directory'{}': {}",
                 user,
                 e
             );
-            return Err(io::Error::other("Failed to create/archive user directory"));
+            return Err(io::Error::other(
+                "Failed to create/unarchive user directory",
+            ));
         }
     }
     Ok(())
@@ -198,6 +200,17 @@ pub fn create_user_directory(user: &str) -> Result<&'static str> {
         if !restore_home_owner_output.status.success() {
             return Err(io::Error::other(String::from_utf8_lossy(
                 &restore_home_owner_output.stderr,
+            )));
+        }
+        let set_home_dir_output = Command::new("sudo")
+            .arg("usermod")
+            .arg("-d")
+            .arg(&home_path)
+            .arg(user)
+            .output()?;
+        if !set_home_dir_output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(
+                &set_home_dir_output.stderr,
             )));
         }
         Ok("unarchived")
