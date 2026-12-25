@@ -8,6 +8,12 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
+#[derive(Debug)]
+pub enum HomeDirResult {
+    Created,
+    Unarchived,
+}
+
 pub fn user_exists(username: &str) -> io::Result<bool> {
     let user_check_output = Command::new("id").arg(username).output()?;
     Ok(user_check_output.status.success())
@@ -53,18 +59,19 @@ pub fn create_user(user: &str, create_user_dir: bool) -> io::Result<()> {
     }
 
     match create_user_directory(user) {
-        Ok(msg) => {
-            info!(target:get_log_target(),"User {} directory {} successfully.", user, msg);
-            if msg == "created" {
-                match update_user_bashrc(user) {
-                    Ok(_) => {
-                        info!(target:get_log_target(),"User {} bashrc updated successfully.", user);
-                    }
-                    Err(e) => {
-                        error!(target:get_log_target(), "Failed to update user {} bashrc: {}", user, e);
-                    }
+        Ok(HomeDirResult::Created) => {
+            info!(target:get_log_target(),"User {} directory created successfully.", user);
+            match update_user_bashrc(user) {
+                Ok(_) => {
+                    info!(target:get_log_target(),"User {} bashrc updated successfully.", user);
+                }
+                Err(e) => {
+                    error!(target:get_log_target(), "Failed to update user {} bashrc: {}", user, e);
                 }
             }
+        }
+        Ok(HomeDirResult::Unarchived) => {
+            info!(target:get_log_target(),"User {} directory unarchived successfully.", user);
         }
         Err(e) => {
             error!(target:get_log_target(),
@@ -188,7 +195,7 @@ pub fn delete_user(user: &str, create_user_dir: bool) -> io::Result<()> {
     }
 }
 
-pub fn create_user_directory(user: &str) -> Result<&'static str> {
+pub fn create_user_directory(user: &str) -> Result<HomeDirResult> {
     let home_path = format!("/opt/watchdog/users/{}", user);
     if Path::new(&home_path).exists() {
         let restore_home_owner_output = Command::new("sudo")
@@ -213,7 +220,7 @@ pub fn create_user_directory(user: &str) -> Result<&'static str> {
                 &set_home_dir_output.stderr,
             )));
         }
-        Ok("unarchived")
+        Ok(HomeDirResult::Unarchived)
     } else {
         fs::create_dir_all(&home_path)?;
         let seed_home_output = Command::new("sudo")
@@ -263,7 +270,7 @@ pub fn create_user_directory(user: &str) -> Result<&'static str> {
                 &set_home_dir_output.stderr,
             )));
         }
-        Ok("created")
+        Ok(HomeDirResult::Created)
     }
 }
 
